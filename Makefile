@@ -1,0 +1,23 @@
+# CI calls these targets; extend them, don't bypass them.
+# Contract (see AGENT.md): lint, test, build must exist and pass.
+# Optional targets picked up by CI when their folders exist: web-ci (web/), e2e (e2e/).
+
+.PHONY: install lint format test build
+
+install:
+	uv sync --locked
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mypy
+
+format:
+	uv run ruff check --fix .
+	uv run ruff format .
+
+test:
+	uv run pytest
+
+build:
+	uv build

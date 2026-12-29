@@ -1,0 +1,324 @@
+name: daily-slice
+
+# One roadmap slice per day, end to end, in a single job. See docs/decisions/0006.
+# Cron is UTC: 00:30 UTC = 7:30 PM EST / 8:30 PM EDT.
+on:
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write # dispatch CI, read CI logs, disable this workflow at the end
+  id-token: write
+
+concurrency:
+  group: daily-slice
+  cancel-in-progress: false
+
+env:
+  ANTHROPIC_API_KEY: "" # never fall back to pay-per-token API billing
+  MODEL: sonnet
+  OWNER_LOGIN: ${{ vars.OWNER_LOGIN }}
+  OWNER_ID: ${{ vars.OWNER_ID }}
+  OWNER_NAME: ${{ vars.OWNER_NAME }}
+
+jobs:
+  slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: corepack enable pnpm
+
+      - name: Preflight
+        env:
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          [ "$HAS_TOKEN" = "true" ] || { echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN is missing (run: claude setup-token)"; exit 1; }
+          [ -n "$OWNER_LOGIN" ] && [ -n "$OWNER_ID" ] || { echo "::error::Repo variables OWNER_LOGIN/OWNER_ID missing"; exit 1; }
+          git config --global user.name "${OWNER_NAME:-$OWNER_LOGIN}"
+          git config --global user.email "${OWNER_ID}+${OWNER_LOGIN}@users.noreply.github.com"
+          echo "LOG_FILE=$RUNNER_TEMP/ci-failure.log" >> "$GITHUB_ENV"
+          echo "TODAY=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: Close PRs left open by an interrupted run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh pr list --label slice --state open --json number --jq '.[].number'); do
+            gh pr close "$n" --delete-branch --comment "Closed by the daily pipeline: the run that opened this PR did not finish. The slice will be retried."
+          done
+
+      - name: Merge green Dependabot PRs (not touching .github/)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr list --author app/dependabot --state open --json number,mergeStateStatus,files \
+            --jq '.[] | select(.mergeStateStatus == "CLEAN") | select(all(.files[]; .path | startswith(".github/") | not)) | .number' \
+          | while read -r n; do gh pr merge "$n" --squash --delete-branch || true; done
+
+      - name: Pick next slice
+        id: pick
+        run: |
+          python3 scripts/automation/roadmap.py next > "$RUNNER_TEMP/next.json"
+          cat "$RUNNER_TEMP/next.json"
+          jq -r '"done=\(.done)"' "$RUNNER_TEMP/next.json" >> "$GITHUB_OUTPUT"
+          if [ "$(jq -r .done "$RUNNER_TEMP/next.json")" = "false" ]; then
+            {
+              jq -r '"id=\(.id)"' "$RUNNER_TEMP/next.json"
+              jq -r '"title=\(.title)"' "$RUNNER_TEMP/next.json"
+              echo "branch=feature/$(jq -r '.id | ascii_downcase' "$RUNNER_TEMP/next.json")-$(jq -r .slug "$RUNNER_TEMP/next.json")"
+              echo "body<<__BODY__"; jq -r .body "$RUNNER_TEMP/next.json"; echo "__BODY__"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      # ---------- all slices done: tag, announce, stop ----------
+      - name: Finish project
+        if: steps.pick.outputs.done == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git rev-parse -q --verify refs/tags/v1.0.0 > /dev/null; then
+            git tag -a v1.0.0 -m "Assay v1.0.0"
+            git push origin v1.0.0
+            gh workflow run release.yml -f tag=v1.0.0 || echo "::warning::release workflow dispatch failed"
+            SUMMARY=$(python3 scripts/automation/roadmap.py summary)
+            gh issue create --title "Project complete, ready for review" --body "$(cat <<BODY
+          All roadmap slices have been processed and \`v1.0.0\` is tagged.
+
+          - Roadmap summary: \`$SUMMARY\`
+          - Skipped or partial work: [docs/blockers.md](../blob/main/docs/blockers.md)
+          - What happened each day: [docs/daily-log.md](../blob/main/docs/daily-log.md)
+          - Design decisions: [docs/decisions/](../tree/main/docs/decisions)
+
+          The daily pipeline has disabled itself. No new project starts until the owner says so.
+          BODY
+          )"
+          fi
+          gh workflow disable daily-slice.yml
+
+      # ---------- build the slice ----------
+      - name: Open issue and branch
+        id: prep
+        if: steps.pick.outputs.done == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.pick.outputs.id }}
+          TITLE: ${{ steps.pick.outputs.title }}
+          BODY: ${{ steps.pick.outputs.body }}
+          BRANCH: ${{ steps.pick.outputs.branch }}
+        run: |
+          issue=$(gh issue list --label slice --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title | startswith(\"$ID · \"))][0].number // empty")
+          if [ -z "$issue" ]; then
+            url=$(gh issue create --label slice --title "$ID · $TITLE" \
+              --body "$(printf 'Daily slice from ROADMAP.md, handled by the automated pipeline.\n\n### Acceptance criteria\n%s\n' "$BODY")")
+            issue="${url##*/}"
+          fi
+          echo "issue=$issue" >> "$GITHUB_OUTPUT"
+          git push -q origin --delete "$BRANCH" 2>/dev/null || true
+          git checkout -q -b "$BRANCH"
+
+      - name: Claude builds the slice
+        id: build
+        if: steps.pick.outputs.done == 'false'
+        continue-on-error: true
+        timeout-minutes: 75
+        uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_BRANCH: ${{ steps.pick.outputs.branch }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          bot_name: ${{ vars.OWNER_LOGIN }}
+          bot_id: ${{ vars.OWNER_ID }}
+          prompt: |
+            You are the autonomous engineer for Assay. No human is available: never ask questions,
+            decide and record decisions, and keep going.
+
+            Today's slice (UTC date ${{ env.TODAY }}):
+            ${{ steps.pick.outputs.id }} · ${{ steps.pick.outputs.title }}
+            Acceptance criteria:
+            ${{ steps.pick.outputs.body }}
+
+            1. Read AGENT.md and follow it exactly. Skim ROADMAP.md, docs/decisions/ and the end of docs/daily-log.md.
+            2. Implement only this slice, with tests. You are on branch ${{ steps.pick.outputs.branch }} already.
+            3. Run `make lint test build` and fix until everything passes.
+            4. Append the daily-log entry for ${{ env.TODAY }} · ${{ steps.pick.outputs.id }} in the AGENT.md format.
+            5. Add an ADR if you made a significant design choice.
+            6. Commit with Conventional Commits. Do not push, do not use gh, and do not edit ROADMAP.md,
+               .github/, scripts/automation/, AGENT.md or CLAUDE.md.
+          claude_args: >-
+            --model ${{ env.MODEL }} --max-turns 120
+            --allowedTools "Read,Write,Edit,MultiEdit,Glob,Grep,LS,TodoWrite,Bash"
+            --disallowedTools "Bash(git push:*),Bash(gh:*)"
+
+      - name: Usage-limit check
+        id: limit
+        if: steps.pick.outputs.done == 'false'
+        run: echo "usage_limited=$(scripts/automation/usage_limited.sh '${{ steps.build.outputs.execution_file }}')" >> "$GITHUB_OUTPUT"
+
+      - name: Post-process
+        id: post
+        if: steps.pick.outputs.done == 'false'
+        env:
+          ID: ${{ steps.pick.outputs.id }}
+          TITLE: ${{ steps.pick.outputs.title }}
+        run: scripts/automation/after_claude.sh "$ID" "$TITLE"
+
+      - name: Push and open PR
+        id: pr
+        if: steps.post.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.pick.outputs.id }}
+          TITLE: ${{ steps.pick.outputs.title }}
+          BRANCH: ${{ steps.pick.outputs.branch }}
+          ISSUE: ${{ steps.prep.outputs.issue }}
+        run: |
+          git push -q -u origin "HEAD:$BRANCH"
+          {
+            echo "## Slice"; echo; echo "$ID · $TITLE. Closes #$ISSUE"; echo
+            echo "## Commits"; echo; git log --format='- %s' origin/main..HEAD; echo
+            echo "## Daily log"; echo; awk -v id="$ID" '$0 ~ "^## .* · "id" " {p=1} p' docs/daily-log.md
+            echo; echo "_Opened by the daily pipeline. Merges automatically when CI passes._"
+          } > "$RUNNER_TEMP/pr-body.md"
+          url=$(gh pr create --base main --head "$BRANCH" --label slice \
+            --title "feat(${ID,,}): $TITLE" --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
+
+      - name: CI
+        id: ci
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/automation/ci_wait.sh "${{ steps.pick.outputs.branch }}" "$LOG_FILE"
+
+      - name: Fix attempt 1
+        id: fix1
+        if: steps.ci.outputs.result == 'failure'
+        uses: ./.github/actions/fix-attempt
+        with:
+          attempt: "1"
+          slice_id: ${{ steps.pick.outputs.id }}
+          slice_title: ${{ steps.pick.outputs.title }}
+          branch: ${{ steps.pick.outputs.branch }}
+          log_file: ${{ env.LOG_FILE }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          owner_login: ${{ vars.OWNER_LOGIN }}
+          owner_id: ${{ vars.OWNER_ID }}
+          model: ${{ env.MODEL }}
+
+      - name: Fix attempt 2
+        id: fix2
+        if: steps.fix1.outputs.result == 'failure' && steps.fix1.outputs.usage_limited != 'true'
+        uses: ./.github/actions/fix-attempt
+        with:
+          attempt: "2"
+          slice_id: ${{ steps.pick.outputs.id }}
+          slice_title: ${{ steps.pick.outputs.title }}
+          branch: ${{ steps.pick.outputs.branch }}
+          log_file: ${{ env.LOG_FILE }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          owner_login: ${{ vars.OWNER_LOGIN }}
+          owner_id: ${{ vars.OWNER_ID }}
+          model: ${{ env.MODEL }}
+
+      - name: Fix attempt 3
+        id: fix3
+        if: steps.fix2.outputs.result == 'failure' && steps.fix2.outputs.usage_limited != 'true'
+        uses: ./.github/actions/fix-attempt
+        with:
+          attempt: "3"
+          slice_id: ${{ steps.pick.outputs.id }}
+          slice_title: ${{ steps.pick.outputs.title }}
+          branch: ${{ steps.pick.outputs.branch }}
+          log_file: ${{ env.LOG_FILE }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          owner_login: ${{ vars.OWNER_LOGIN }}
+          owner_id: ${{ vars.OWNER_ID }}
+          model: ${{ env.MODEL }}
+
+      - name: Merge
+        id: merge
+        if: >-
+          steps.ci.outputs.result == 'success' || steps.fix1.outputs.result == 'success' ||
+          steps.fix2.outputs.result == 'success' || steps.fix3.outputs.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          ID: ${{ steps.pick.outputs.id }}
+          TITLE: ${{ steps.pick.outputs.title }}
+          ISSUE: ${{ steps.prep.outputs.issue }}
+        run: |
+          body=$(printf 'Slice %s · %s. Closes #%s\n\nCo-authored-by: %s <%s>\nCo-authored-by: Claude <noreply@anthropic.com>\n' \
+            "$ID" "$TITLE" "$ISSUE" "${OWNER_NAME:-$OWNER_LOGIN}" "${OWNER_ID}+${OWNER_LOGIN}@users.noreply.github.com")
+          for _ in 1 2 3 4 5; do
+            gh pr merge "$PR" --squash --delete-branch --subject "feat(${ID,,}): $TITLE (#$PR)" --body "$body" && { echo "merged=true" >> "$GITHUB_OUTPUT"; exit 0; }
+            sleep 20
+          done
+          exit 1
+
+      # ---------- anything else: log it on main through a small PR, never stall ----------
+      - name: Record blocker
+        if: always() && steps.pick.outputs.done == 'false' && steps.merge.outputs.merged != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.pick.outputs.id }}
+          TITLE: ${{ steps.pick.outputs.title }}
+          PR: ${{ steps.pr.outputs.number }}
+          ISSUE: ${{ steps.prep.outputs.issue }}
+          LIMITED: ${{ steps.limit.outputs.usage_limited == 'true' || steps.fix1.outputs.usage_limited == 'true' || steps.fix2.outputs.usage_limited == 'true' || steps.fix3.outputs.usage_limited == 'true' }}
+          HAS_CHANGES: ${{ steps.post.outputs.has_changes }}
+          LAST_RUN: ${{ steps.fix3.outputs.run_url || steps.fix2.outputs.run_url || steps.fix1.outputs.run_url || steps.ci.outputs.run_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git reset -q --hard
+          git fetch -q origin main
+          git checkout -q -B "chore/log-${ID,,}-$TODAY" origin/main
+          if [ "$LIMITED" = "true" ]; then
+            kind=transient; reason="Claude usage limit reached; will retry next run ($RUN_URL)"
+            if [ "$(python3 scripts/automation/roadmap.py transient-count "$ID")" -ge 2 ]; then
+              kind=blocked; reason="Claude usage limit hit on 3 runs in a row; skipping ($RUN_URL)"
+            fi
+          elif [ "$HAS_CHANGES" != "true" ]; then
+            kind=blocked; reason="Claude produced no changes ($RUN_URL)"
+          else
+            kind=blocked; reason="CI still failing after 3 fix attempts (${LAST_RUN:-$RUN_URL})"
+          fi
+          python3 scripts/automation/roadmap.py blocker "$ID" "$kind" "$reason"
+          if [ "$kind" = "blocked" ]; then
+            python3 scripts/automation/roadmap.py set "$ID" blocked
+            printf '%s\n' "Slice $ID was skipped and moves to the blocker list: $reason." \
+              "The pipeline continues with the next slice tomorrow so the schedule does not stall." \
+              | python3 scripts/automation/roadmap.py log "$ID" "$TITLE (skipped)"
+          else
+            printf '%s\n' "No feature merged today: the Claude Pro usage limit was reached mid-run." \
+              "Slice $ID stays open and is retried on the next run." \
+              | python3 scripts/automation/roadmap.py log "$ID" "$TITLE (retry)"
+          fi
+          git add -A
+          git commit -q -m "docs(blockers): record $kind for $ID"
+          git push -q -u origin HEAD
+          if [ -n "$PR" ]; then gh pr close "$PR" --delete-branch --comment "Not merged: $reason" || true; fi
+          [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "Not completed today: $reason" || true
+          [ "$kind" = "blocked" ] && [ -n "$ISSUE" ] && gh issue close "$ISSUE" --reason "not planned" || true
+          branch=$(git branch --show-current)
+          url=$(gh pr create --base main --head "$branch" --label automation \
+            --title "docs(blockers): record $kind for $ID" --body "$reason")
+          scripts/automation/ci_wait.sh "$branch" "$LOG_FILE"
+          gh pr merge "${url##*/}" --squash --delete-branch
