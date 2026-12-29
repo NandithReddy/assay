@@ -15,3 +15,8 @@ Plain-English record of what changed each day and why. Newest entries at the bot
 - Readiness checks are plain async functions passed into the factory, so later slices (database, Redis) just register themselves; a failing or slow check returns 503 with per-check status.
 - Version comes from package metadata so it is never hand-maintained in two places.
 - Tested through the HTTP API with httpx `ASGITransport`, including a failing-check case.
+
+## 2026-12-29 · S01 · FastAPI app skeleton and health endpoints (skipped)
+
+- Slice S01 was skipped and moves to the blocker list: CI still failing after 3 fix attempts (https://github.com/NandithReddy/assay/actions/runs/52436958228).
+- The pipeline continues with the next slice tomorrow so the schedule does not stall.
