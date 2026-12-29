@@ -2,10 +2,13 @@
 # Contract (see AGENT.md): lint, test, build must exist and pass.
 # Optional targets picked up by CI when their folders exist: web-ci (web/), e2e (e2e/).
 
-.PHONY: install lint format test build
+.PHONY: install dev lint format test build
 
 install:
 	uv sync --locked
+
+dev:
+	uv run uvicorn assay.main:create_app --factory --reload
 
 lint:
 	uv run ruff check .
