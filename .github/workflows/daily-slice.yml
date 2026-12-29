@@ -285,6 +285,7 @@ jobs:
           HAS_CHANGES: ${{ steps.post.outputs.has_changes }}
           LAST_RUN: ${{ steps.fix3.outputs.run_url || steps.fix2.outputs.run_url || steps.fix1.outputs.run_url || steps.ci.outputs.run_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CI_PASSED: ${{ steps.ci.outputs.result == 'success' || steps.fix1.outputs.result == 'success' || steps.fix2.outputs.result == 'success' || steps.fix3.outputs.result == 'success' }}
         run: |
           set -euo pipefail
           git reset -q --hard
@@ -295,6 +296,8 @@ jobs:
             if [ "$(python3 scripts/automation/roadmap.py transient-count "$ID")" -ge 2 ]; then
               kind=blocked; reason="Claude usage limit hit on 3 runs in a row; skipping ($RUN_URL)"
             fi
+          elif [ "$CI_PASSED" = "true" ]; then
+            kind=transient; reason="CI passed but GitHub refused the merge (pipeline problem, not the code); will retry next run ($RUN_URL)"
           elif [ "$HAS_CHANGES" != "true" ]; then
             kind=blocked; reason="Claude produced no changes ($RUN_URL)"
           else
@@ -307,7 +310,7 @@ jobs:
               "The pipeline continues with the next slice tomorrow so the schedule does not stall." \
               | python3 scripts/automation/roadmap.py log "$ID" "$TITLE (skipped)"
           else
-            printf '%s\n' "No feature merged today: the Claude Pro usage limit was reached mid-run." \
+            printf '%s\n' "No feature merged today: $reason." \
               "Slice $ID stays open and is retried on the next run." \
               | python3 scripts/automation/roadmap.py log "$ID" "$TITLE (retry)"
           fi

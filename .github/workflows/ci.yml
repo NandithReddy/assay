@@ -87,12 +87,33 @@ jobs:
     if: always()
     needs: [detect, python, web, e2e]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - name: All required jobs passed or were skipped
+        id: verdict
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
+          ok=true
           for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+            case "$r" in success|skipped) ;; *) ok=false ;; esac
           done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          [ "$ok" = true ]
+
+      # Runs started with workflow_dispatch (by the daily pipeline) are not linked to the PR,
+      # so the branch rule cannot see their check runs. Publish the real verdict as a commit
+      # status named "gate" on the tested commit; statuses attach to the commit itself.
+      - name: Publish gate status for dispatched runs
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.verdict.outputs.ok == 'true' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+            -f state="$STATE" -f context=gate -f target_url="$RUN_URL" \
+            -f description="CI verdict (run started by the daily pipeline)"
