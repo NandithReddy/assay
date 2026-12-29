@@ -21,6 +21,7 @@ Options evaluated against GitHub and Anthropic docs (December 2026):
   6. Dispatch CI and wait for it.
   7. Merge if green. If CI fails, give Claude up to 3 fix attempts. Otherwise log a blocker through a small bookkeeping PR.
 - **GITHUB_TOKEN only.** Pushes and PRs made with it do not trigger workflows, so CI is started with `workflow_dispatch`, the documented exception. No PAT or extra GitHub App is needed.
+  - Found on the first run (2026-12-29): check runs from a dispatched CI run are not linked to the PR, so the `gate` rule on `main` ignored them and refused the merge. The CI `gate` job therefore also publishes its verdict as a commit status named `gate` on the tested commit, which the rule does see.
 - `ANTHROPIC_API_KEY` is forced empty, so usage can never fall back to API billing.
 - Claude may not push, call GitHub, or edit `.github/`, `scripts/automation/`, `AGENT.md` or `CLAUDE.md`. The workflow reverts those paths before pushing.
 - Model `sonnet`, a turn cap on every session, and one session a day keep usage inside Pro limits. A usage-limit failure is logged as `[transient]` and retried next run. After 3 transient failures, the slice is skipped.
