@@ -8,7 +8,7 @@ Every slice also requires: tests proving the criteria, a daily-log entry, and Co
 
 ## Phase 0 · Foundation
 
-- [!] S01 · FastAPI app skeleton and health endpoints
+- [x] S01 · FastAPI app skeleton and health endpoints
   - `assay.main:create_app()` factory; `uvicorn` entry point via `make dev`
   - `GET /healthz` (liveness) and `GET /readyz` (readiness, pluggable checks) return JSON
   - OpenAPI available at `/docs`; app version from package metadata
