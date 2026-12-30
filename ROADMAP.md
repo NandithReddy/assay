@@ -13,7 +13,7 @@ Every slice also requires: tests proving the criteria, a daily-log entry, and Co
   - `GET /healthz` (liveness) and `GET /readyz` (readiness, pluggable checks) return JSON
   - OpenAPI available at `/docs`; app version from package metadata
   - Tests use httpx `ASGITransport`
-- [ ] S02 · Settings, structured logging and request IDs
+- [x] S02 · Settings, structured logging and request IDs
   - `assay.config.Settings` (pydantic-settings, `ASSAY_` prefix, `.env.example` committed)
   - structlog JSON logs in prod, console logs in dev; log level from settings
   - Middleware sets/propagates `X-Request-ID` and binds it to every log line
