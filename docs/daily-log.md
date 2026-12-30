@@ -20,3 +20,10 @@ Plain-English record of what changed each day and why. Newest entries at the bot
 
 - Slice S01 was skipped and moves to the blocker list: CI still failing after 3 fix attempts (https://github.com/NandithReddy/assay/actions/runs/52436958228).
 - The pipeline continues with the next slice tomorrow so the schedule does not stall.
+
+## 2026-12-30 · S02 · Settings, structured logging and request IDs
+
+- Added one typed `Settings` class (env vars prefixed `ASSAY_`, `.env.example` committed) and structured logging: JSON in prod, readable console output in dev, level taken from settings.
+- Every request gets an `X-Request-ID` (reused from the caller if it looks safe, otherwise generated), echoed in the response and attached to every log line via structlog context variables.
+- The middleware is plain ASGI rather than Starlette's `BaseHTTPMiddleware`, so context variables propagate reliably.
+- Tested through the HTTP API: header generation/propagation/rejection of unsafe IDs, JSON vs console output, level filtering and settings validation.
