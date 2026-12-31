@@ -27,3 +27,10 @@ Plain-English record of what changed each day and why. Newest entries at the bot
 - Every request gets an `X-Request-ID` (reused from the caller if it looks safe, otherwise generated), echoed in the response and attached to every log line via structlog context variables.
 - The middleware is plain ASGI rather than Starlette's `BaseHTTPMiddleware`, so context variables propagate reliably.
 - Tested through the HTTP API: header generation/propagation/rejection of unsafe IDs, JSON vs console output, level filtering and settings validation.
+
+## 2026-12-31 · S03 · Docker image and docker-compose stack
+
+- Added a Dockerfile that packages the API into a small image, and a compose file that starts the API with PostgreSQL 16 and Redis 7 using one command (`docker compose -f deploy/docker-compose.yml up --build`).
+- Design: a multi-stage build (uv installs locked dependencies in a builder, only the virtualenv is copied into a slim runtime), runs as a non-root user, and the HEALTHCHECK uses Python's stdlib so no curl is needed. Compose waits for database and Redis health before starting the API; data sits in named volumes.
+- `make build` now builds the image as well as the Python package; the README documents the compose workflow.
+- Tested with static tests on the Dockerfile/compose/Makefile, plus a manual run: the image built, reported healthy and ran as uid 10001.
