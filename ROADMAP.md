@@ -17,7 +17,7 @@ Every slice also requires: tests proving the criteria, a daily-log entry, and Co
   - `assay.config.Settings` (pydantic-settings, `ASSAY_` prefix, `.env.example` committed)
   - structlog JSON logs in prod, console logs in dev; log level from settings
   - Middleware sets/propagates `X-Request-ID` and binds it to every log line
-- [ ] S03 · Docker image and docker-compose stack
+- [x] S03 · Docker image and docker-compose stack
   - Multi-stage `deploy/docker/api.Dockerfile` (uv, slim, non-root user, HEALTHCHECK)
   - `deploy/docker-compose.yml`: api, postgres:16, redis:7 with healthchecks and named volumes
   - `make build` also builds the image; README documents `docker compose up`

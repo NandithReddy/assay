@@ -2,7 +2,9 @@
 # Contract (see AGENT.md): lint, test, build must exist and pass.
 # Optional targets picked up by CI when their folders exist: web-ci (web/), e2e (e2e/).
 
-.PHONY: install dev lint format test build
+.PHONY: install dev lint format test build docker-build
+
+IMAGE ?= assay-api:dev
 
 install:
 	uv sync --locked
@@ -22,5 +24,8 @@ format:
 test:
 	uv run pytest
 
-build:
+build: docker-build
 	uv build
+
+docker-build:
+	docker build -f deploy/docker/api.Dockerfile -t $(IMAGE) .

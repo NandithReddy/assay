@@ -60,10 +60,17 @@ Requirements: [uv](https://docs.astral.sh/uv/), Docker, GNU make. Node 22 + pnpm
 make install   # uv sync
 make lint      # ruff + mypy
 make test      # pytest (spins up Postgres/Redis containers when needed)
-make build     # package build (and Docker images once they exist)
+make build     # package build + the API Docker image (assay-api:dev)
 ```
 
-Docker Compose and environment variables are documented here as they land (slice S03 onward).
+### Run the stack with Docker Compose
+
+```bash
+docker compose -f deploy/docker-compose.yml up --build
+curl localhost:8000/healthz   # {"status": "ok"}
+```
+
+This starts the API (port 8000), PostgreSQL 16 and Redis 7, each with a healthcheck; the API waits for both to be healthy. Data lives in the named volumes `postgres_data` and `redis_data` (`docker compose -f deploy/docker-compose.yml down -v` removes them). The credentials in the compose file are development-only placeholders. Environment variables use the `ASSAY_` prefix; see [.env.example](.env.example).
 
 ## How the daily pipeline works
 
