@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     log_json: bool | None = None  # None: JSON in prod, console otherwise
 
+    database_url: str | None = None  # e.g. postgresql+asyncpg://user:pw@host:5432/assay
+    db_pool_size: int = 5
+    db_echo: bool = False
+
     @property
     def json_logs(self) -> bool:
         return self.env == "prod" if self.log_json is None else self.log_json

@@ -2,7 +2,7 @@
 # Contract (see AGENT.md): lint, test, build must exist and pass.
 # Optional targets picked up by CI when their folders exist: web-ci (web/), e2e (e2e/).
 
-.PHONY: install dev lint format test build docker-build
+.PHONY: install dev lint format test build docker-build migrate
 
 IMAGE ?= assay-api:dev
 
@@ -20,6 +20,9 @@ lint:
 format:
 	uv run ruff check --fix .
 	uv run ruff format .
+
+migrate:
+	uv run alembic upgrade head
 
 test:
 	uv run pytest

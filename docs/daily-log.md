@@ -34,3 +34,10 @@ Plain-English record of what changed each day and why. Newest entries at the bot
 - Design: a multi-stage build (uv installs locked dependencies in a builder, only the virtualenv is copied into a slim runtime), runs as a non-root user, and the HEALTHCHECK uses Python's stdlib so no curl is needed. Compose waits for database and Redis health before starting the API; data sits in named volumes.
 - `make build` now builds the image as well as the Python package; the README documents the compose workflow.
 - Tested with static tests on the Dockerfile/compose/Makefile, plus a manual run: the image built, reported healthy and ran as uid 10001.
+
+## 2027-01-01 · S04 · Async database layer and Alembic
+
+- Added the async SQLAlchemy engine and session factory (configured by `ASSAY_DATABASE_URL`), a per-request FastAPI session dependency, and Alembic set up for async with a baseline migration (enables `pgcrypto`); `make migrate` applies it.
+- `/readyz` now includes a `db` check (a `SELECT 1`) whenever a database URL is configured; without one the app still starts, so existing tests and tooling stay light.
+- Tested against a real Postgres 16 started by testcontainers: upgrade → downgrade → upgrade, the session dependency, readiness OK, and readiness 503 when the database is unreachable.
+- Deferred: the Docker image does not yet ship `migrations/`; a container-side migrate step comes with a later deployment slice.
