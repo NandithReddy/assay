@@ -21,7 +21,7 @@ Every slice also requires: tests proving the criteria, a daily-log entry, and Co
   - Multi-stage `deploy/docker/api.Dockerfile` (uv, slim, non-root user, HEALTHCHECK)
   - `deploy/docker-compose.yml`: api, postgres:16, redis:7 with healthchecks and named volumes
   - `make build` also builds the image; README documents `docker compose up`
-- [ ] S04 · Async database layer and Alembic
+- [x] S04 · Async database layer and Alembic
   - Async SQLAlchemy engine/session factory from settings; session dependency for FastAPI
   - Alembic configured for async, `migrations/` with a baseline revision; `make migrate`
   - pytest fixture starts Postgres via testcontainers and applies migrations; `/readyz` checks the DB
