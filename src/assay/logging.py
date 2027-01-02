@@ -53,6 +53,7 @@ class RequestIdMiddleware:
         request_id = inbound if inbound and _VALID_ID.match(inbound) else uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
+        scope["assay_request_id"] = request_id
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":
