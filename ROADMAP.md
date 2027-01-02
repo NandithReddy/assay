@@ -26,7 +26,7 @@ Every slice also requires: tests proving the criteria, a daily-log entry, and Co
   - Alembic configured for async, `migrations/` with a baseline revision; `make migrate`
   - pytest fixture starts Postgres via testcontainers and applies migrations; `/readyz` checks the DB
   - Test: upgrade → downgrade → upgrade succeeds
-- [ ] S05 · Error model, pagination and API versioning
+- [x] S05 · Error model, pagination and API versioning
   - RFC 9457 problem+json for HTTP, validation and unhandled errors (no stack traces leaked)
   - Opaque cursor pagination helper (encode/decode, limit bounds) with unit tests
   - All product routes mounted under `/v1`

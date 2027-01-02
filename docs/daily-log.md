@@ -41,3 +41,9 @@ Plain-English record of what changed each day and why. Newest entries at the bot
 - `/readyz` now includes a `db` check (a `SELECT 1`) whenever a database URL is configured; without one the app still starts, so existing tests and tooling stay light.
 - Tested against a real Postgres 16 started by testcontainers: upgrade → downgrade → upgrade, the session dependency, readiness OK, and readiness 503 when the database is unreachable.
 - Deferred: the Docker image does not yet ship `migrations/`; a container-side migrate step comes with a later deployment slice.
+
+## 2027-01-02 · S05 · Error model, pagination and API versioning
+
+- Every failure (not found, bad input, unexpected crash) now comes back in one standard JSON error format (RFC 9457 problem+json), and crashes never leak stack traces or internal messages.
+- Added an opaque cursor pagination helper (encode/decode, limit 1..200) and a `/v1` router where all product endpoints will live; health probes stay unversioned. See ADR 0009.
+- Tested through the HTTP API (500, 404, 405, 422, custom errors, request ID echo) plus unit tests for cursor round-trip, malformed cursors and limit bounds.

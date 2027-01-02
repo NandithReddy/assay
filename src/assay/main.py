@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 import assay
-from assay.api import health
+from assay.api import health, v1
 from assay.api.health import ReadinessCheck
 from assay.config import Settings, get_settings
 from assay.db import check_database, create_engine, create_session_factory
+from assay.errors import install_error_handlers
 from assay.logging import RequestIdMiddleware, configure_logging
 
 
@@ -36,6 +37,7 @@ def create_app(
         docs_url="/docs",
     )
     app.state.settings = settings
+    install_error_handlers(app)
     app.add_middleware(RequestIdMiddleware)
     app.state.engine = None
     app.state.session_factory = None
@@ -46,5 +48,6 @@ def create_app(
         app.state.session_factory = create_session_factory(engine)
         checks.setdefault("db", lambda: check_database(engine))
     app.state.readiness_checks = checks
-    app.include_router(health.router)
+    app.include_router(health.router)  # probes stay unversioned
+    app.include_router(v1.router)
     return app
